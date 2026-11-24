@@ -1,105 +1,51 @@
-"""
-API FastAPI pour la prédiction du churn client.
-Endpoints : /health et /predict
-"""
-from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel, Field
-import mlflow
-import pandas as pd
-import os
+# ===== 1. Importer les bibliothèques =====
+import os                             # lire les variables d'environnement
+from typing import Literal            # pour limiter les valeurs possibles d'un champ
+import mlflow                         # charger le modèle (Registry ou dossier)
+import mlflow.sklearn
+import pandas as pd                   # fabriquer le tableau attendu par le modèle
+from fastapi import FastAPI           # le cadre de travail de l'API
+from pydantic import BaseModel        # décrire et valider les données reçues
 
-app = FastAPI(title="Churn Prediction API")
+# ===== 2. Créer l'application =====
+app = FastAPI(title="API Churn")      # le titre s'affiche dans la page /docs
 
-# Configuration MLflow
-MLFLOW_TRACKING_URI = os.getenv('MLFLOW_TRACKING_URI', 'sqlite:///mlflow.db')
-MODEL_URI = os.getenv('MODEL_URI', 'model')
+# ===== 3. Lire la configuration dans les variables d'environnement =====
+# Rien n'est écrit « en dur » : le même code marche sur le poste, dans un
+# conteneur seul, ou dans Docker Compose. Seules les variables changent.
+# os.getenv("NOM", "valeur") : valeur de la variable, ou valeur par défaut si elle n'existe pas
+TRACKING_URI = os.getenv("MLFLOW_TRACKING_URI", "sqlite:///mlflow.db")
+MODEL_URI = os.getenv("MODEL_URI", "models:/churn-model@champion")
 
-# Chargement du modèle
-model = None
+# ===== 4. Charger le champion UNE SEULE FOIS, au démarrage =====
+# MODEL_URI peut être une adresse du Registry (models:/...) ou un simple dossier (model)
+mlflow.set_tracking_uri(TRACKING_URI)
+model = mlflow.sklearn.load_model(MODEL_URI)
+print(f"Modèle chargé depuis : {MODEL_URI}")
 
-def load_model():
-    global model
-    try:
-        mlflow.set_tracking_uri(MLFLOW_TRACKING_URI)
-        if MODEL_URI == 'model':
-            # Mode Docker : chargement depuis le dossier local
-            model = mlflow.pyfunc.load_model(MODEL_URI)
-        else:
-            # Mode MLflow : chargement depuis le registre
-            model = mlflow.pyfunc.load_model(MODEL_URI)
-        print(f"✓ Modèle chargé depuis {MODEL_URI}")
-    except Exception as e:
-        print(f"✗ Erreur de chargement du modèle : {e}")
-        raise
+# ===== 5. Décrire les données attendues (validées automatiquement) =====
+class Client(BaseModel):
+    age: int                                                # nombre entier
+    salaire: float                                          # nombre décimal
+    abonnement: Literal["Basique", "Standard", "Premium"]   # 3 valeurs possibles
+    anciennete: float
+    consommation: float
 
-@app.on_event("startup")
-async def startup_event():
-    load_model()
-
-class PredictionRequest(BaseModel):
-    age: int = Field(..., ge=18, le=100, description="Âge du client")
-    salaire: int = Field(..., ge=0, description="Salaire annuel")
-    abonnement: str = Field(..., description="Type d'abonnement (Basic, Premium, Gold)")
-    anciennete: int = Field(..., ge=0, description="Années d'ancienneté")
-    consommation: int = Field(..., ge=0, le=100, description="Niveau de consommation")
-
-class PredictionResponse(BaseModel):
-    churn: int
-    proba_churn: float
-
+# ===== 6. Route /health : vérifier que l'API est en vie =====
 @app.get("/health")
-def health_check():
-    """Vérifie que l'API est opérationnelle."""
-    return {
-        "status": "healthy",
-        "model_loaded": model is not None,
-        "mlflow_uri": MLFLOW_TRACKING_URI,
-        "model_uri": MODEL_URI
-    }
+def health():
+    return {"status": "ok"}
 
-@app.post("/predict", response_model=PredictionResponse)
-def predict(request: PredictionRequest):
-    """Prédit si un client va churner."""
-    if model is None:
-        raise HTTPException(status_code=503, detail="Modèle non chargé")
-    
-    # Validation de l'abonnement
-    if request.abonnement not in ['Basic', 'Premium', 'Gold']:
-        raise HTTPException(
-            status_code=400, 
-            detail="abonnement doit être 'Basic', 'Premium' ou 'Gold'"
-        )
-    
-    # Encodage de l'abonnement
-    abonnement_map = {'Basic': 0, 'Premium': 2, 'Gold': 1}
-    abonnement_encoded = abonnement_map[request.abonnement]
-    
-    # Préparation des features
-    # Note : adapter selon les features du modèle
-    try:
-        input_data = pd.DataFrame({
-            'age': [request.age],
-            'salaire': [request.salaire],
-            'abonnement_encoded': [abonnement_encoded],
-            'anciennete': [request.anciennete],
-            'consommation': [request.consommation]
-        })
-        
-        # Prédiction
-        prediction = model.predict(input_data)
-        churn = int(prediction[0])
-        
-        # Probabilité (si disponible)
-        proba_churn = 0.0
-        if hasattr(model, 'predict_proba'):
-            proba = model.predict_proba(input_data)
-            proba_churn = float(proba[0][1])
-        
-        return PredictionResponse(churn=churn, proba_churn=proba_churn)
-        
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Erreur de prédiction : {str(e)}")
-
-if __name__ == "__main__":
-    import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+# ===== 7. Route /predict : recevoir un client, renvoyer la prédiction =====
+@app.post("/predict")
+def predict(client: Client):
+    # a) transformer le client reçu en tableau d'une ligne
+    ligne = pd.DataFrame([client.model_dump()])
+    # b) transformer le texte « abonnement » en colonnes 0/1, comme à l'entraînement
+    ligne = pd.get_dummies(ligne)
+    # c) garder les colonnes du modèle, dans le bon ordre ; les absentes valent 0
+    ligne = ligne.reindex(columns=model.feature_names_in_, fill_value=0)
+    # d) prédire : 1 = part, 0 = reste
+    resultat = int(model.predict(ligne)[0])
+    return {"churn": resultat,
+            "message": "Le client va partir" if resultat == 1 else "Le client reste"}

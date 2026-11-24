@@ -15,7 +15,7 @@ def test_health():
         print(f"Status: {response.status_code}")
         print(f"Response: {json.dumps(response.json(), indent=2)}")
         assert response.status_code == 200
-        assert response.json()["status"] == "healthy"
+        assert response.json()["status"] == "ok"
         print("✓ Test /health réussi\n")
         return True
     except Exception as e:
@@ -27,8 +27,8 @@ def test_predict_churn():
     print("=== Test /predict - Cas CHURN ===")
     payload = {
         "age": 25,
-        "salaire": 30000,
-        "abonnement": "Basic",
+        "salaire": 2500,
+        "abonnement": "Basique",
         "anciennete": 1,
         "consommation": 15
     }
@@ -41,7 +41,8 @@ def test_predict_churn():
         assert response.status_code == 200
         result = response.json()
         assert "churn" in result
-        print(f"✓ Prédiction : {'CHURN' if result['churn'] == 1 else 'NO CHURN'}\n")
+        assert "message" in result
+        print(f"✓ Prédiction : {result['message']}\n")
         return True
     except Exception as e:
         print(f"✗ Test predict échoué : {e}\n")
@@ -52,7 +53,7 @@ def test_predict_no_churn():
     print("=== Test /predict - Cas NO CHURN ===")
     payload = {
         "age": 45,
-        "salaire": 75000,
+        "salaire": 6500,
         "abonnement": "Premium",
         "anciennete": 5,
         "consommation": 80
@@ -66,7 +67,8 @@ def test_predict_no_churn():
         assert response.status_code == 200
         result = response.json()
         assert "churn" in result
-        print(f"✓ Prédiction : {'CHURN' if result['churn'] == 1 else 'NO CHURN'}\n")
+        assert "message" in result
+        print(f"✓ Prédiction : {result['message']}\n")
         return True
     except Exception as e:
         print(f"✗ Test predict échoué : {e}\n")
@@ -77,7 +79,7 @@ def test_predict_invalid():
     print("=== Test /predict - Validation ===")
     payload = {
         "age": 25,
-        "salaire": 30000,
+        "salaire": 2500,
         "abonnement": "InvalidType",  # Abonnement invalide
         "anciennete": 1,
         "consommation": 15
@@ -88,7 +90,7 @@ def test_predict_invalid():
         print(f"Requête: {json.dumps(payload, indent=2)}")
         print(f"Status: {response.status_code}")
         print(f"Response: {json.dumps(response.json(), indent=2)}")
-        assert response.status_code == 400
+        assert response.status_code == 422  # Validation Pydantic renvoie 422
         print("✓ Validation correctement rejetée\n")
         return True
     except Exception as e:
