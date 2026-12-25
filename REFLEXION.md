@@ -83,3 +83,49 @@
 7. **Pourquoi travailler sur `tp5-docker-compose` plutôt que sur `develop` ?**
    `develop` doit rester stable : la branche du TP isole les essais et on ne fusionne
    dans `develop` qu'un travail terminé et vérifié.
+
+## TP6 — CI/CD : GitHub Actions puis Jenkins
+
+1. **Différence entre CI et CD ?**
+   La CI vérifie automatiquement chaque modification (installation, entraînement,
+   tests, construction). La CD produit automatiquement ce qui est livré : ici l'image
+   Docker publiée dans GHCR.
+
+2. **Pourquoi le pipeline entraîne-t-il le modèle au lieu de le prendre dans Git ?**
+   `model/` est dans le `.gitignore` : le runner ne reçoit que le contenu du dépôt.
+   `entrainer_ci.py` (avec `random_state=42`) recrée un modèle identique à chaque
+   exécution et prouve que le projet se reconstruit de zéro.
+
+3. **À quoi sert `needs: tests` ?**
+   Le job `image` ne démarre que si le job `tests` est vert : aucune image cassée
+   n'est construite ni publiée.
+
+4. **Pourquoi publier uniquement depuis `develop` ?**
+   `develop` contient la version validée. Les branches de TP servent à essayer : on y
+   teste et on construit, sans remplir le registre ni écraser l'étiquette `latest`.
+
+5. **Pourquoi GitHub ne peut-il pas appeler `http://localhost:8080` ? Rôle de ngrok ?**
+   `localhost`, pour GitHub, c'est GitHub lui-même ; notre poste n'a pas d'adresse
+   publique. ngrok ouvre un tunnel sortant et donne une adresse https publique qui
+   renvoie vers le port 8080 du poste.
+
+6. **Qu'est-ce qu'un webhook ?**
+   Un appel HTTP que GitHub envoie à une adresse quand un événement se produit (un
+   push). Jenkins est prévenu tout de suite, sans interroger GitHub toutes les cinq
+   minutes pour rien.
+
+7. **Pourquoi le jeton est-il dans Credentials et pas dans le Jenkinsfile ?**
+   Le Jenkinsfile est versionné et public : le jeton y serait lisible et resterait dans
+   l'historique. Dans Credentials il est chiffré, injecté seulement pendant l'étape qui
+   en a besoin et masqué dans les journaux.
+
+8. **Pourquoi monter le socket Docker dans Jenkins ? Quel risque ?**
+   Le conteneur n'a que le client Docker : le socket lui permet de piloter le moteur du
+   poste pour `docker build`. Mais tout pipeline obtient alors le contrôle complet de
+   Docker sur le poste : à réserver à un poste personnel et à nos propres dépôts.
+
+9. **Deux différences entre GitHub Actions et Jenkins ?**
+   GitHub Actions tourne dans le cloud de GitHub sans rien installer, Jenkins
+   s'installe et se maintient soi-même. Actions se déclenche nativement sur un push,
+   Jenkins a besoin d'une adresse joignable (webhook + ngrok). Le pipeline est un YAML
+   d'un côté, un Jenkinsfile (Groovy) de l'autre.

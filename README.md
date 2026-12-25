@@ -2,7 +2,7 @@
 
 Projet du module MLOps (Polytech Sousse) : un modèle qui prédit si un client va
 résilier son abonnement (churn), suivi avec MLflow, servi par une API FastAPI,
-conteneurisé avec Docker et Docker Compose.
+conteneurisé avec Docker, testé et publié par CI/CD (GitHub Actions et Jenkins).
 
 ## Branches
 
@@ -11,6 +11,7 @@ conteneurisé avec Docker et Docker Compose.
 | `master` | Version finale du projet |
 | `develop` | Dernière version du projet, reçoit la fusion de chaque TP |
 | `tp5-docker-compose` | TP5 : conteneurisation de l'API et Docker Compose |
+| `tp6-ci-cd` | TP6 : GitHub Actions et Jenkins |
 
 Convention : une branche `tpN-sujet` par TP, créée depuis `develop`, puis fusionnée
 dans `develop` ; messages de commit `TPN : ...`.
@@ -22,7 +23,7 @@ git clone https://github.com/rimelz/MLOPS.git
 cd MLOPS
 python -m venv venv
 .\venv\Scripts\Activate.ps1
-pip install -r requirements.txt
+pip install -r requirements.txt -r requirements-dev.txt
 pip install requests jupyter
 ```
 
@@ -105,5 +106,41 @@ python enregistrer_modele.py # modèle enregistré dans le MLflow du conteneur
 docker compose up -d --build
 python test_api.py
 docker compose down          # down -v supprime aussi le volume mlflow-data
+```
+
+## TP6 – CI/CD : GitHub Actions puis Jenkins
+
+Le pipeline entraîne lui-même le modèle (`entrainer_ci.py`, `random_state=42`) puis
+lance les tests automatiques (`test_ci.py`, avec `TestClient`, sans serveur) :
+
+```powershell
+pip install -r requirements-dev.txt
+python entrainer_ci.py
+pytest test_ci.py -v         # 4 passed
+```
+
+**GitHub Actions** (`.github/workflows/ci.yml`) : à chaque push sur `develop` ou `tp*`,
+job `tests` (installation, entraînement, pytest, artefact `modele`) puis job `image`
+(`needs: tests`) qui construit l'image ; sur `develop`, elle est publiée dans GHCR
+(`ghcr.io/rimelz/churn-api:latest` et `:<sha>`).
+
+```powershell
+docker pull ghcr.io/rimelz/churn-api:latest
+docker run --rm -d -p 8000:8000 --name api-ghcr ghcr.io/rimelz/churn-api:latest
+python test_api.py
+docker stop api-ghcr
+```
+
+**Jenkins** (`jenkins/` et `Jenkinsfile`) : serveur Jenkins dans Docker avec Python,
+client Docker et plugins (Pipeline, GitHub, Docker Pipeline, Blue Ocean) ; job
+multibranche `churn-api` (filtre `develop tp*`), identifiant `github-pat` dans
+Credentials, webhook GitHub via ngrok (`https://<adresse>.ngrok-free.app/github-webhook/`).
+Stages : Installer, Entrainer, Tests, Image Docker, Publier sur GHCR (sur `develop`,
+étiquette `jenkins-<n>`).
+
+```powershell
+cd jenkins
+docker compose up -d --build # http://localhost:8080
+ngrok http 8080              # dans un second terminal
 ```
 
