@@ -1,0 +1,48 @@
+apiVersion: apps/v1            # les Deployments sont dans le groupe d'API apps/v1
+kind: Deployment
+metadata:
+  name: churn-api
+  namespace: churn
+spec:
+  replicas: 2                  # état désiré : 2 Pods identiques
+  selector:
+    matchLabels:
+      app: churn-api           # le Deployment gère les Pods portant ce label
+  strategy:
+    type: RollingUpdate        # remplacement progressif lors d'une mise à jour
+    rollingUpdate:
+      maxSurge: 1              # 1 Pod de plus au maximum
+      maxUnavailable: 0        # jamais moins de 2 Pods prêts
+  template:                    # modèle des Pods à créer
+    metadata:
+      labels:
+        app: churn-api         # doit correspondre au selector ci-dessus
+    spec:
+      containers:
+        - name: api
+          image: churn-api:2.0 # version 2.0 déployée par rolling update (étape 8)
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8000
+          envFrom:
+            - configMapRef:
+                name: churn-config   # injecte les variables du ConfigMap
+          readinessProbe:            # prêt à recevoir du trafic ?
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 10  # laisser le temps de charger le modèle
+            periodSeconds: 5
+          livenessProbe:             # encore en vie ? sinon redémarrer
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          resources:
+            requests:                # ressources réservées pour ce conteneur
+              cpu: 100m              # 0,1 cœur
+              memory: 256Mi
+            limits:                  # plafond : au-delà, le conteneur est arrêté
+              cpu: 500m
+              memory: 1Gi

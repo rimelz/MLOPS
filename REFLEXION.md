@@ -129,3 +129,55 @@
    s'installe et se maintient soi-même. Actions se déclenche nativement sur un push,
    Jenkins a besoin d'une adresse joignable (webhook + ngrok). Le pipeline est un YAML
    d'un côté, un Jenkinsfile (Groovy) de l'autre.
+
+## TP7 — Kubernetes
+
+1. **Pod ou Deployment ?**
+   Un Pod est une unité d'exécution (un ou plusieurs conteneurs, une adresse IP). Un
+   Deployment est un contrôleur qui crée les Pods à partir d'un modèle, garde le nombre
+   voulu, les remplace en cas de panne et gère les mises à jour. Un Pod seul supprimé
+   n'est jamais recréé (vérifié avec `k8s/demo/pod.yaml`), d'où l'usage du Deployment.
+
+2. **Sonde readiness ou liveness ?**
+   readiness décide si le Pod reçoit du trafic : en cas d'échec il est retiré du
+   Service mais pas redémarré (Pod `Running` mais `READY 0/1`). liveness décide si le
+   conteneur est vivant : après plusieurs échecs, le kubelet le redémarre.
+
+3. **Pourquoi un Service alors que chaque Pod a une IP ?**
+   L'IP d'un Pod change à chaque recréation et il y a plusieurs Pods. Le Service donne
+   une adresse et un nom stables et répartit les requêtes entre les Pods prêts (les 20
+   requêtes de `client_k8s.py` se répartissent entre les deux Pods).
+
+4. **Comment le Service choisit-il les Pods ?**
+   Par son selector (`app: churn-api`) : il envoie le trafic aux Pods qui portent ce
+   label et dont la sonde readiness est bonne. Si aucun label ne correspond, le Service
+   n'a aucun endpoint et les requêtes échouent.
+
+5. **On modifie `MODEL_URI` dans le ConfigMap puis on l'applique : effet ?**
+   Aucun sur les Pods déjà lancés : ils lisent leurs variables au démarrage. Il faut
+   les recréer avec `kubectl rollout restart deployment/churn-api` (c'est ainsi que la
+   panne `modele_inexistant` est apparue en CrashLoopBackOff).
+
+6. **Que garantit `maxUnavailable: 0` ? Cas de l'image `churn-api:9.9` ?**
+   Le nombre de Pods prêts ne descend jamais sous le nombre de réplicas : un ancien Pod
+   n'est arrêté que lorsqu'un nouveau est prêt. Avec 9.9 le nouveau Pod est resté en
+   ImagePullBackOff, aucun ancien n'a été arrêté, le service a continué, et
+   `kubectl rollout undo` a suffi.
+
+7. **Après un `rollout undo`, quel fichier vérifier ?**
+   `k8s/deployment.yaml` : `rollout undo` change le cluster, pas le fichier. Si le
+   fichier contenait l'erreur, le prochain `kubectl apply` la redéploierait.
+
+8. **`kubectl scale --replicas=4` puis `kubectl apply -f k8s/` : combien de Pods ?**
+   Deux : le fichier dit `replicas: 2` et `apply` remet le cluster conforme au fichier.
+   Pour en garder 4, il faut modifier le fichier.
+
+9. **Trois apports de Kubernetes par rapport à Docker Compose ?**
+   Plusieurs copies de l'API avec répartition de charge ; remplacement automatique d'un
+   Pod défaillant ; mise à jour progressive sans coupure avec retour arrière (et aussi :
+   sondes de santé, ressources contrôlées, plusieurs machines).
+
+10. **requests ou limits ?**
+    requests est réservé et sert au scheduler pour placer le Pod ; limits est le
+    plafond. Au-delà de la limite mémoire le conteneur est arrêté (OOMKilled) puis
+    redémarré ; au-delà de la limite CPU il est seulement ralenti.

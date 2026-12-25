@@ -2,7 +2,7 @@
 
 Projet du module MLOps (Polytech Sousse) : un modèle qui prédit si un client va
 résilier son abonnement (churn), suivi avec MLflow, servi par une API FastAPI,
-conteneurisé avec Docker, testé et publié par CI/CD (GitHub Actions et Jenkins).
+conteneurisé avec Docker, testé et publié par CI/CD, puis déployé sur Kubernetes.
 
 ## Branches
 
@@ -12,6 +12,7 @@ conteneurisé avec Docker, testé et publié par CI/CD (GitHub Actions et Jenkin
 | `develop` | Dernière version du projet, reçoit la fusion de chaque TP |
 | `tp5-docker-compose` | TP5 : conteneurisation de l'API et Docker Compose |
 | `tp6-ci-cd` | TP6 : GitHub Actions et Jenkins |
+| `tp7-kubernetes` | TP7 : manifestes Kubernetes |
 
 Convention : une branche `tpN-sujet` par TP, créée depuis `develop`, puis fusionnée
 dans `develop` ; messages de commit `TPN : ...`.
@@ -144,3 +145,37 @@ docker compose up -d --build # http://localhost:8080
 ngrok http 8080              # dans un second terminal
 ```
 
+## TP7 – Kubernetes
+
+Manifestes dans `k8s/` (le Pod d'essai est dans `k8s/demo/`, hors de `kubectl apply -f k8s/`) :
+
+| Fichier | Objet |
+|---------|-------|
+| `k8s/demo/pod.yaml` | Pod seul `churn-pod` (non recréé après suppression) |
+| `k8s/configmap.yaml` | ConfigMap `churn-config` (`MODEL_URI=model`) |
+| `k8s/deployment.yaml` | Deployment `churn-api` : 2 réplicas, RollingUpdate, sondes readiness/liveness, requests/limits |
+| `k8s/service.yaml` | Service `churn-api` NodePort 30080 |
+
+```powershell
+minikube start --driver=docker --cpus=2 --memory=2200
+kubectl create namespace churn
+kubectl config set-context --current --namespace=churn
+docker tag churn-api:1.0 churn-api:2.0
+minikube image load churn-api:1.0
+minikube image load churn-api:2.0
+kubectl apply -f k8s/
+kubectl rollout status deployment/churn-api
+minikube service churn-api -n churn --url      # terminal 1, laisser ouvert
+python client_k8s.py http://127.0.0.1:<port>   # terminal 2 : 20 requêtes
+kubectl logs -l app=churn-api --prefix --tail=-1 | Select-String "POST /predict" | Group-Object { $_.Line.Split(" ")[0] } | Format-Table Name,Count
+```
+
+Mise à jour et retour arrière, mise à l'échelle :
+
+```powershell
+kubectl set image deployment/churn-api api=churn-api:9.9   # mise à jour ratée
+kubectl rollout undo deployment/churn-api                  # retour à 2.0
+kubectl scale deployment/churn-api --replicas=4
+kubectl apply -f k8s/                                      # retour à 2 (le fichier fait foi)
+kubectl delete namespace churn; minikube stop              # nettoyage
+```
