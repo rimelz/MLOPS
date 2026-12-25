@@ -10,14 +10,13 @@ n = 500  # Nombre de clients fictifs à générer
 data = pd.DataFrame({
     "age": np.random.randint(18, 70, n),
     "salaire": np.random.randint(1200, 8000, n),
-    "abonnement": np.random.choice(
-        ["Basique", "Standard", "Premium"], n
-    ),
+    "abonnement": np.random.choice(["Basique", "Standard", "Premium"], n),
     "anciennete": np.random.randint(0, 15, n),
     "consommation": np.random.randint(0, 100, n),
 })
 
 # Création de la variable cible : churn
+# Un client part s'il consomme peu (< 30) ET s'il est récent (< 2 ans)
 data["churn"] = (
     (data["consommation"] < 30) &
     (data["anciennete"] < 2)
@@ -27,5 +26,4 @@ data["churn"] = (
 data.to_csv("churn_data.csv", index=False)
 
 # Affichage des résultats
-print(data.head())
-print(f"Taux de churn : {data['churn'].mean():.1%}")
+print("Fichier cree :", data.shape, f"- taux de churn : {data['churn'].mean():.1%}")

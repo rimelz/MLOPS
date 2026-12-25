@@ -1,36 +1,24 @@
-"""
-Charge le modèle champion depuis le registre MLflow
-et teste une prédiction.
-"""
 import mlflow
+import mlflow.sklearn      # pour recharger un modèle scikit-learn
 import pandas as pd
-import os
 
-# Configuration
-mlflow.set_tracking_uri(os.getenv('MLFLOW_TRACKING_URI', 'sqlite:///mlflow.db'))
+# Même base que le TP3
+mlflow.set_tracking_uri("sqlite:///mlflow.db")
 
-# Chargement du champion
-model_name = "churn-model"
-model_uri = f"models:/{model_name}@champion"
+# 1. Charger le champion PAR SON ALIAS : on ne connaît ni la version ni le run
+model = mlflow.sklearn.load_model("models:/churn-model@champion")
+print("Modele charge :", type(model).__name__)
+print("Variables attendues :", list(model.feature_names_in_))
 
-try:
-    model = mlflow.pyfunc.load_model(model_uri)
-    print(f"✓ Champion chargé : {model_uri}")
-    
-    # Test de prédiction
-    # Note : l'essai 3 (meilleur) n'utilise pas 'salaire'
-    test_data = pd.DataFrame({
-        'age': [25],
-        'abonnement_encoded': [0],
-        'anciennete': [1],
-        'consommation': [15]
-    })
-    
-    prediction = model.predict(test_data)
-    print(f"\nTest de prédiction :")
-    print(f"  Client : age=25, anciennete=1, consommation=15")
-    print(f"  Prédiction : {'CHURN' if prediction[0] == 1 else 'NO CHURN'}")
-    
-except Exception as e:
-    print(f"✗ Erreur : {e}")
-    print("  Vérifier que le modèle est bien enregistré (register_model.py)")
+# 2. Un nouveau client (valeurs au choix). Les colonnes d'abonnement sont
+# déjà transformées en 0/1 : ici abonnement Standard
+client = pd.DataFrame([{
+    "age": 35, "salaire": 2500, "anciennete": 1, "consommation": 10,
+    "abonnement_Premium": False, "abonnement_Standard": True,
+}])
+
+# 3. Garder uniquement les colonnes connues du modèle, dans le bon ordre
+client = client[list(model.feature_names_in_)]
+
+# 4. Prédire : 1 = le client va partir, 0 = il reste
+print("Le client va-t-il partir ? ->", "OUI" if model.predict(client)[0] == 1 else "NON")

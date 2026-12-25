@@ -1,95 +1,65 @@
-"""
-Entraîne 3 modèles RandomForest avec différentes configurations
-et journalise les expériences dans MLflow.
-"""
-import pandas as pd
-import mlflow
-import mlflow.sklearn
+# ===== 1. Importer les bibliothèques =====
+import pandas as pd                   # lire et manipuler le CSV
+import mlflow                         # module principal de MLflow
+import mlflow.sklearn                 # partie de MLflow dédiée à scikit-learn
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.model_selection import train_test_split
+# 4 façons de mesurer la qualité du modèle :
 from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score
-from sklearn.preprocessing import LabelEncoder
-import os
 
-# Configuration MLflow
-mlflow.set_tracking_uri(os.getenv('MLFLOW_TRACKING_URI', 'sqlite:///mlflow.db'))
-mlflow.set_experiment("churn-prediction")
+# ===== 2. Charger les données (une seule fois) =====
+df = pd.read_csv("churn_data.csv")    # le tableau de 500 clients
+y = df["churn"]                       # la réponse à prédire : 1 = part, 0 = reste
 
-# Chargement des données
-df = pd.read_csv('churn_data.csv')
 
-# Encodage de la colonne abonnement
-le = LabelEncoder()
-df['abonnement_encoded'] = le.fit_transform(df['abonnement'])
+# ===== 3. Fonction : préparer les données pour une liste de colonnes =====
+def preparer(colonnes):
+    # transforme le texte 'abonnement' en colonnes 0/1 (si présente)
+    X = pd.get_dummies(df[colonnes], drop_first=True)
+    # 80 % apprentissage / 20 % test, même découpage à chaque fois (random_state=42)
+    return train_test_split(X, y, test_size=0.2, random_state=42)
 
-# Configuration des 3 essais
-experiments = [
-    {
-        'name': 'Essai 1',
-        'n_estimators': 100,
-        'max_depth': 5,
-        'features': ['age', 'salaire', 'abonnement_encoded', 'anciennete', 'consommation']
-    },
-    {
-        'name': 'Essai 2',
-        'n_estimators': 50,
-        'max_depth': 3,
-        'features': ['age', 'salaire', 'abonnement_encoded', 'anciennete', 'consommation']
-    },
-    {
-        'name': 'Essai 3',
-        'n_estimators': 100,
-        'max_depth': 5,
-        'features': ['age', 'abonnement_encoded', 'anciennete', 'consommation']  # sans salaire
-    }
-]
 
-# Boucle d'entraînement
-for exp in experiments:
-    with mlflow.start_run(run_name=exp['name']):
-        # Préparation des données
-        X = df[exp['features']]
-        y = df['churn']
-        X_train, X_test, y_train, y_test = train_test_split(
-            X, y, test_size=0.2, random_state=42
-        )
-        
-        # Entraînement
+# ===== 4. Fonction : lancer UN essai et l'enregistrer dans MLflow =====
+def lancer_essai(nom, n_estimators, max_depth, colonnes):
+    X_train, X_test, y_train, y_test = preparer(colonnes)
+    with mlflow.start_run(run_name=nom):          # ouvre un run au nom de l'essai
         model = RandomForestClassifier(
-            n_estimators=exp['n_estimators'],
-            max_depth=exp['max_depth'],
-            random_state=42
-        )
-        model.fit(X_train, y_train)
-        
-        # Prédictions
-        y_pred = model.predict(X_test)
-        
-        # Métriques
-        accuracy = accuracy_score(y_test, y_pred)
-        precision = precision_score(y_test, y_pred, zero_division=0)
-        recall = recall_score(y_test, y_pred, zero_division=0)
-        f1 = f1_score(y_test, y_pred, zero_division=0)
-        
-        # Journalisation
-        mlflow.log_param("n_estimators", exp['n_estimators'])
-        mlflow.log_param("max_depth", exp['max_depth'])
-        mlflow.log_param("features", ','.join(exp['features']))
-        mlflow.log_param("n_features", len(exp['features']))
-        
-        mlflow.log_metric("accuracy", accuracy)
-        mlflow.log_metric("precision", precision)
-        mlflow.log_metric("recall", recall)
-        mlflow.log_metric("f1", f1)
-        
-        # Enregistrer le modèle avec les types de confiance
-        mlflow.sklearn.log_model(
-            model, 
-            "model",
-            skops_trusted_types=["sklearn.tree._tree.Tree"]
-        )
-        
-        print(f"✓ {exp['name']} : accuracy={accuracy:.2f}, f1={f1:.2f}")
+            n_estimators=n_estimators,            # nombre d'arbres
+            max_depth=max_depth,                  # profondeur maximale des arbres
+            random_state=42)                      # graine : résultat reproductible
+        model.fit(X_train, y_train)               # entraînement
+        pred = model.predict(X_test)              # prédictions sur les 100 clients de test
 
-print("\n✓ 3 runs créés dans l'expérience 'churn-prediction'")
-print("  Lancer 'mlflow ui' pour voir les résultats")
+        # --- Paramètres : les réglages de cet essai ---
+        mlflow.log_param("n_estimators", n_estimators)
+        mlflow.log_param("max_depth", max_depth)
+        mlflow.log_param("features", ",".join(colonnes))   # colonnes utilisées
+
+        # --- Métriques : les résultats de cet essai ---
+        mlflow.log_metric("accuracy", accuracy_score(y_test, pred))
+        # zero_division=0 : évite une erreur si le modèle ne prédit aucun départ
+        mlflow.log_metric("precision", precision_score(y_test, pred, zero_division=0))
+        mlflow.log_metric("recall", recall_score(y_test, pred, zero_division=0))
+        mlflow.log_metric("f1", f1_score(y_test, pred, zero_division=0))
+
+        # --- Artifact : le modèle sauvegardé dans ce run ---
+        # cloudpickle : le format par défaut de MLflow 3 (skops) refuse la forêt aléatoire
+        mlflow.sklearn.log_model(model, name="model",
+                                 serialization_format="cloudpickle")
+
+        print(nom, "-> accuracy :", round(accuracy_score(y_test, pred), 3),
+              "| f1 :", round(f1_score(y_test, pred, zero_division=0), 3))
+
+
+# ===== 5. Programme principal =====
+mlflow.set_experiment("churn-prediction")    # même expérience pour les 3 essais
+
+TOUT = ["age", "salaire", "abonnement", "anciennete", "consommation"]
+
+# Essai 1 : 100 arbres, profondeur 5, toutes les colonnes
+lancer_essai("essai-1", 100, 5, TOUT)
+# Essai 2 : modèle plus simple (50 arbres, profondeur 3)
+lancer_essai("essai-2", 50, 3, TOUT)
+# Essai 3 : sans la colonne salaire
+lancer_essai("essai-3", 100, 5, ["age", "abonnement", "anciennete", "consommation"])
