@@ -1,130 +1,109 @@
 # MLOps – Prédiction du churn client
 
-Projet MLOps du cours : modèle de classification qui prédit si un client va résilier son abonnement (churn), suivi des expériences avec MLflow, API FastAPI et déploiement conteneurisé avec Docker / Docker Compose.
-
-## Sommaire
-
-- [Structure du dépôt](#structure-du-dépôt)
-- [TP1 – Données et modèle](#tp1--données-et-modèle)
-- [TP3 – Suivi des expériences MLflow](#tp3--suivi-des-expériences-mlflow)
-- [TP4 – Registre de modèles et API FastAPI](#tp4--registre-de-modèles-et-api-fastapi)
-- [TP5 – Docker et Docker Compose](#tp5--docker-et-docker-compose)
-- [Branches](#branches)
-
-## Structure du dépôt
-
-| Fichier | Rôle |
-|---------|------|
-| `generate_data.py` | Génère 500 clients fictifs dans `churn_data.csv` |
-| `churn_data.csv` | Jeu de données généré |
-| `churn_model.ipynb` | Exploration, entraînement et évaluation |
-| `model.pkl` | Modèle entraîné avec joblib |
-| `train_mlflow.py` | Entraîne 3 essais et les journalise dans MLflow |
-| `register_model.py` | Enregistre le meilleur run dans le registre et pose l'alias `champion` |
-| `load_champion.py` | Charge le champion depuis le registre et teste une prédiction |
-| `deplacer_alias.py` | Déplace / restaure l'alias `champion` |
-| `app.py` | API FastAPI (`/health`, `/predict`) |
-| `test_api.py` | Tests de l'API (Health, prédictions, validation) |
-| `export_champion.py` | Exporte le champion dans `model/` pour l'image Docker |
-| `Dockerfile` | Image de l'API churn |
-| `.dockerignore` | Fichiers exclus de l'image |
-| `requirements.txt` | Dépendances épinglées de l'image |
-| `docker-compose.yml` | Stack MLflow + API |
-
-## TP1 – Données et modèle
-
-Chaque client est décrit par `age`, `salaire`, `abonnement`, `anciennete`, `consommation` et la cible `churn` (1 si consommation < 30 et anciennete < 2).
-
-**RandomForestClassifier** (scikit-learn), découpage 80/20 (`random_state=42`).
-
-| Essai | Paramètres | Features | Accuracy |
-|-------|------------|----------|----------|
-| 1 | 100 arbres, max_depth=5 | 5 | 0.99 |
-| 2 | 50 arbres, max_depth=3 | 5 | 0.99 |
-| 3 | 100 arbres, max_depth=5 | 4 (sans salaire) | 1.00 |
-
-## TP3 – Suivi des expériences MLflow
-
-```bash
-python generate_data.py   # génère les données
-python train_mlflow.py    # crée l'expérience churn-prediction et les 3 runs
-mlflow ui                 # interface sur http://localhost:5000
-```
-
-Chaque run journalise les paramètres, les métriques (accuracy, precision, recall, f1) et le modèle.
-
-## TP4 – Registre de modèles et API FastAPI
-
-```bash
-python register_model.py   # meilleur run par f1 -> churn-model, alias champion
-python load_champion.py    # vérifie le chargement du champion
-uvicorn app:app --host 0.0.0.0 --port 8000
-python test_api.py         # GET /health + POST /predict
-```
-
-L'API lit `MLFLOW_TRACKING_URI` (défaut `sqlite:///mlflow.db`) et `MODEL_URI` (défaut `model`).
-
-## TP5 – Docker et Docker Compose
-
-### Prérequis
-
-- Docker Desktop démarré (`docker --version`, `docker info`)
-
-### Image seule
-
-```powershell
-python export_champion.py                  # exporte le champion dans model/
-docker build -t churn-api:1.0 .
-docker run -d -p 8000:8000 --name api churn-api:1.0
-curl.exe http://localhost:8000/health
-python test_api.py
-docker logs api
-docker stop api
-docker rm api
-```
-
-### Docker Compose (MLflow + API)
-
-Au premier lancement, le registre MLflow est vide : on l'alimente avant de démarrer l'API.
-
-```powershell
-docker compose up -d mlflow
-curl.exe http://localhost:5000/health
-
-$env:MLFLOW_TRACKING_URI="http://localhost:5000"
-$env:PYTHONUTF8="1"
-python train_mlflow.py
-python register_model.py
-Remove-Item Env:MLFLOW_TRACKING_URI
-Remove-Item Env:PYTHONUTF8
-
-docker compose up -d --build
-docker compose ps
-curl.exe http://localhost:8000/health
-python test_api.py
-docker compose logs -f api
-```
-
-**Arrêt :**
-
-```powershell
-docker compose stop        # arrête sans supprimer
-docker compose down        # supprime conteneurs et réseau (volume conservé)
-docker compose down -v     # supprime aussi le volume mlflow-data
-```
-
-**Architecture :**
-
-```
-Navigateur / test_api.py
-        |  :8000
-        v
-      api  ──(http://mlflow:5000)──>  mlflow  ──> volume mlflow-data
- (modèle champion)                 (registre + artefacts)
-```
+Projet du module MLOps (Polytech Sousse) : un modèle qui prédit si un client va
+résilier son abonnement (churn), suivi avec MLflow, servi par une API FastAPI,
+conteneurisé avec Docker et Docker Compose.
 
 ## Branches
 
-- **master** : version stable
-- **develop** : intégration
-- **feature/\*** : développement des nouvelles fonctionnalités
+| Branche | Rôle |
+|---------|------|
+| `master` | Version finale du projet |
+| `develop` | Dernière version du projet, reçoit la fusion de chaque TP |
+| `tp5-docker-compose` | TP5 : conteneurisation de l'API et Docker Compose |
+
+Convention : une branche `tpN-sujet` par TP, créée depuis `develop`, puis fusionnée
+dans `develop` ; messages de commit `TPN : ...`.
+
+## Installation
+
+```powershell
+git clone https://github.com/rimelz/MLOPS.git
+cd MLOPS
+python -m venv venv
+.\venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+pip install requests jupyter
+```
+
+## TP1 – Données et modèle
+
+`generate_data.py` génère 500 clients fictifs dans `churn_data.csv` (graine 42) :
+`age`, `salaire`, `abonnement` (Basique / Standard / Premium), `anciennete`,
+`consommation`, et la cible `churn` = 1 si consommation < 30 et anciennete < 2.
+
+```powershell
+python generate_data.py      # Fichier cree : (500, 6) - taux de churn : 3.8 %
+jupyter notebook churn_model.ipynb
+```
+
+Le notebook entraîne un `RandomForestClassifier` (découpage 80/20) et le sauvegarde
+dans `model.pkl` (hors de Git).
+
+## TP2 – Git et GitHub
+
+Un commit par essai, `model.pkl` et `venv/` exclus par le `.gitignore`, réponses aux
+questions dans [REFLEXION.md](REFLEXION.md).
+
+## TP3 – Suivi des expériences avec MLflow
+
+```powershell
+python train_mlflow.py       # 3 runs : essai-1, essai-2, essai-3
+mlflow ui                    # http://localhost:5000
+python lire_runs.py          # runs triés par f1
+python charger_modele.py     # recharge le meilleur modèle depuis son run
+python train_autolog.py      # bonus : autolog
+```
+
+| Run | Réglages | Colonnes | Accuracy | F1 |
+|-----|----------|----------|----------|----|
+| essai-1 | 100 arbres, profondeur 5 | toutes | 0.99 | 0.889 |
+| essai-2 | 50 arbres, profondeur 3 | toutes | 0.96 | 0.333 |
+| essai-3 | 100 arbres, profondeur 5 | sans salaire | 0.99 | 0.889 |
+
+## TP4 – Registry de modèles et API FastAPI
+
+```powershell
+python register_model.py     # meilleur run -> churn-model v1, alias champion
+python load_champion.py      # charge models:/churn-model@champion
+python deplacer_alias.py     # v2 (essai-2), alias déplacé puis remis sur v1
+uvicorn app:app --port 8000  # Swagger : http://localhost:8000/docs
+python test_api.py           # dans un second terminal
+```
+
+| Route | Méthode | Réponse |
+|-------|---------|---------|
+| `/health` | GET | `{"status": "ok"}` |
+| `/predict` | POST | `{"churn": 1, "message": "Le client va partir"}` |
+
+Exemple de corps pour `/predict` :
+`{"age": 35, "salaire": 2500, "abonnement": "Standard", "anciennete": 1, "consommation": 10}`.
+Une donnée invalide (âge `"abc"`, abonnement `"Gold"`) est refusée avec le code 422.
+
+## TP5 – Docker et Docker Compose
+
+L'API lit `MLFLOW_TRACKING_URI` (défaut `sqlite:///mlflow.db`) et `MODEL_URI`
+(défaut `models:/churn-model@champion`).
+
+Image seule :
+
+```powershell
+python exporter_modele.py    # champion -> dossier model/
+docker build -t churn-api:1.0 .
+docker run -d -p 8000:8000 --name api churn-api:1.0
+python test_api.py
+docker logs api              # Modèle chargé depuis : model
+docker stop api; docker rm api
+```
+
+Docker Compose (serveur MLflow + API) :
+
+```powershell
+docker compose config
+docker compose up -d mlflow
+python enregistrer_modele.py # modèle enregistré dans le MLflow du conteneur
+docker compose up -d --build
+python test_api.py
+docker compose down          # down -v supprime aussi le volume mlflow-data
+```
+

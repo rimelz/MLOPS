@@ -1,49 +1,30 @@
-# Python
-__pycache__/
-*.py[cod]
-*$py.class
-*.so
-.Python
-*.egg
-*.egg-info/
-dist/
-build/
-*.whl
-
-# Environnements virtuels
+# Environnement virtuel
 venv/
-env/
-ENV/
 .venv/
 
-# MLflow
+# Fichiers Python compilés
+__pycache__/
+*.pyc
+
+# Modèle entraîné (TP1-TP2) : régénérable, jamais dans Git
+model.pkl
+
+# Jupyter
+.ipynb_checkpoints/
+
+# MLflow (TP3) : runs et Registry propres à chaque poste
 mlruns/
 mlflow.db
-mlflow.db-shm
-mlflow.db-wal
 mlartifacts/
 
-# Jupyter Notebook
-.ipynb_checkpoints/
-*.ipynb
-
-# Modèles exportés
+# Modèle exporté pour l'image Docker (TP5) : régénérable
 model/
-*.pkl
 
-# Données
-*.csv
+# Rapport de tests produit par Jenkins (TP6)
+rapport.xml
 
-# IDE
+# IDE / OS
 .vscode/
 .idea/
-*.swp
-*.swo
-*~
-
-# OS
 .DS_Store
 Thumbs.db
-
-# Logs
-*.log
